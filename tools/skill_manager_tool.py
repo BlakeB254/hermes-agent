@@ -12,6 +12,7 @@ import hashlib
 import json
 from contextlib import ExitStack, suppress
 import logging
+import os
 import re
 import shutil
 from pathlib import Path
@@ -222,9 +223,21 @@ def _resolve_skill_dir(name: str, category: str | None = None) -> Path:
 
 def _iter_skill_dirs(root: Path):
     from agent.skill_utils import is_excluded_skill_path
-    for skill_md in root.rglob("SKILL.md"):
-        if not is_excluded_skill_path(skill_md):
-            yield skill_md.parent
+    # os.walk(followlinks=True) instead of root.rglob("SKILL.md"): rglob does not descend into
+    # symlinked directories (Python 3.14), and the CDX fleet links skills into ~/.hermes/skills
+    # from release trees (/opt/cdx-agentplane/current/...). The lister sees them; the write
+    # approval resolver (_find_skill, apply_skill_pending) must see them the same way.
+    seen: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+        real = os.path.realpath(dirpath)
+        if real in seen:
+            dirnames[:] = []            # symlink loop: stop descending here
+            continue
+        seen.add(real)
+        if "SKILL.md" in filenames:
+            skill_md = Path(dirpath) / "SKILL.md"
+            if not is_excluded_skill_path(skill_md):
+                yield Path(dirpath)
 
 
 def _read_frontmatter_name(skill_md: Path) -> Optional[str]:
