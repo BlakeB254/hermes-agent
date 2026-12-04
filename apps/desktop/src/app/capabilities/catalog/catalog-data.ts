@@ -40,6 +40,10 @@ export interface CatalogEntry {
   addedAt?: string
   /** Installed skill the user locked against agent edits. */
   locked?: boolean
+  /** Installed skill's use count (skills only). */
+  usage?: number
+  /** Installed entry with a newer upstream version. */
+  updateAvailable?: boolean
   updatedAt?: string
   stars: number | null
   /** 1-based curated hero rank from the catalog feed (`catalog-curation.json`). */
@@ -333,15 +337,29 @@ export function useCatalog(kind: CatalogKind) {
  *  iPhone Safari has no requestIdleCallback (it stays behind a feature flag). Calling it
  *  threw and the Capabilities page never mounted. */
 export function prefetchCatalogWhenIdle(kind: CatalogKind) {
-  const warm = () => void queryClient.prefetchQuery(catalogQuery(kind))
+  const prefetch = () => void queryClient.prefetchQuery(catalogQuery(kind))
 
-  if (typeof requestIdleCallback !== 'function') {
-    const id = setTimeout(warm, 1)
+  if (typeof window.requestIdleCallback === 'function') {
+    let cancelled = false
 
-    return () => clearTimeout(id)
+    const id = window.requestIdleCallback(() => {
+      if (!cancelled) {
+        prefetch()
+      }
+    }, { timeout: 5_000 })
+
+    return () => {
+      cancelled = true
+
+      if (typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(id)
+      }
+    }
   }
 
-  const id = requestIdleCallback(warm, { timeout: 5_000 })
+  const id = window.setTimeout(prefetch, 0)
 
-  return () => cancelIdleCallback(id)
+  return () => {
+    window.clearTimeout(id)
+  }
 }
