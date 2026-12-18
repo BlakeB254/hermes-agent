@@ -82,6 +82,7 @@ def test_managed_gateway_worker_is_spawned_in_restart_safe_scope(
     unit_index = captured_cmd.index("--unit")
     assert captured_cmd[unit_index + 1] == "hermes-worker-kanban-t_candidate_restart-run-23"
     assert "MemoryMax=536870912" in captured_cmd
+    assert "MemorySwapMax=0" in captured_cmd
     separator = captured_cmd.index("--")
     assert captured_cmd[separator + 1 :] == [sys.executable, "-m", "hermes_cli.kanban_worker_client"]
     assert task.assignee is not None

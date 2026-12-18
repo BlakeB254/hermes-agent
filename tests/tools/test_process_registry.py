@@ -2063,6 +2063,7 @@ class TestSystemdCgroupIsolation:
             value for value in properties if value.startswith("MemoryMax=")
         )
         assert int(memory_max.split("=", 1)[1]) > 0
+        assert "MemorySwapMax=0" in properties
         # The original shell command must still be present at the tail,
         # after the ``--`` separator that prevents systemd-run from
         # interpreting command flags as its own.
@@ -2396,6 +2397,37 @@ class TestSystemdCgroupIsolation:
         )
 
         assert f"MemoryMax={123 * 1024 * 1024}" in argv
+        assert "MemorySwapMax=0" in argv
+
+    def test_memory_swap_max_is_zero_only_beside_memory_max(self, monkeypatch):
+        """A worker scope that gets MemoryMax also gets MemorySwapMax=0.
+
+        Foreground scopes pass memory_max=False and must keep both unset, so a
+        large foreground build is not swap-capped or OOM-killed.
+        """
+        from gateway import systemd_scope
+
+        monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/systemd-run")
+        monkeypatch.setattr(systemd_scope, "_worker_memory_max_bytes", lambda: 536_870_912)
+
+        capped = systemd_scope._build_systemd_scope_argv(
+            ["/bin/bash", "-lc", "true"],
+            unit_suffix="swapcap",
+        )
+        assert "MemoryMax=536870912" in capped
+        swap_at = capped.index("MemorySwapMax=0")
+        assert capped[swap_at - 2] == f"MemoryMax={536_870_912}"
+
+        foreground = systemd_scope._build_systemd_scope_argv(
+            ["/bin/bash", "-lc", "true"],
+            unit_suffix="fg",
+            prefix="hermes-fg",
+            memory_max=False,
+        )
+        assert not any(
+            part.startswith("MemoryMax=") or part.startswith("MemorySwapMax=")
+            for part in foreground
+        )
 
     def test_worker_memory_limit_caps_oversized_local_guard_override(
         self, monkeypatch
